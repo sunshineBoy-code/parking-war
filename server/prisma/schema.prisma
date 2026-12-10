@@ -1,0 +1,157 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum CarStatus {
+  IDLE
+  PARKED
+}
+
+enum ActionType {
+  PARK
+  PULL_OUT
+  TICKET
+  BUY_CAR
+  UPGRADE_LOT
+  UPGRADE_CAR
+  ROLL_PLATE
+  CHECK_IN
+  CLAIM_QUEST
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username        String   @unique @db.VarChar(50)
+  passwordHash    String   @map("password_hash") @db.VarChar(255)
+  nickname        String   @unique @db.VarChar(50)
+  avatar       String   @default("driver") @db.VarChar(20)
+  coins           Int      @default(500)
+  lotLevel        Int      @default(1) @map("lot_level")
+  lotTheme        String   @default("classic") @map("lot_theme") @db.VarChar(20)
+  lastCheckInDate String?  @map("last_check_in_date") @db.VarChar(10)
+  checkInStreak   Int      @default(0) @map("check_in_streak")
+  isNpc           Boolean  @default(false) @map("is_npc")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  cars                   UserCar[]
+  parkingSpots           ParkingSpot[] @relation("SpotOwner")
+  actedLogs              ActionLog[]   @relation("LogActor")
+  targetedLogs           ActionLog[]   @relation("LogTarget")
+  sentFriendRequests     Friendship[]  @relation("FriendRequestsSent")
+  receivedFriendRequests Friendship[]  @relation("FriendRequestsReceived")
+  questClaims            DailyQuestClaim[]
+
+  @@map("users")
+}
+
+model CarTemplate {
+  id           Int      @id @default(autoincrement())
+  code         String   @unique @db.VarChar(50)
+  name         String   @db.VarChar(50)
+  brand        String   @db.VarChar(50)
+  price        Int
+  incomePerMin Int      @map("income_per_min")
+  maxHours     Int      @default(12) @map("max_hours")
+  color        String   @db.VarChar(20)
+  accentColor  String   @map("accent_color") @db.VarChar(20)
+  tier         String   @db.VarChar(20) // 经济 / 舒适 / 跑车 / 超跑
+
+  userCars     UserCar[]
+
+  @@map("car_templates")
+}
+
+model UserCar {
+  id           Int       @id @default(autoincrement())
+  userId       Int       @map("user_id")
+  templateId   Int       @map("template_id")
+  plateNumber  String    @map("plate_number") @db.VarChar(20)
+  isLuckyPlate Boolean   @default(false) @map("is_lucky_plate")
+  engineLevel  Int       @default(1) @map("engine_level")
+  customColor  String?   @map("custom_color") @db.VarChar(20)
+  status       CarStatus @default(IDLE)
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  owner       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template    CarTemplate  @relation(fields: [templateId], references: [id])
+  parkedSpot  ParkingSpot? @relation("ParkedCar")
+
+  @@index([userId])
+  @@map("user_cars")
+}
+
+model ParkingSpot {
+  id               Int       @id @default(autoincrement())
+  ownerId          Int       @map("owner_id")
+  spotIndex        Int       @map("spot_index") // 1..4
+  isFreeSpot       Boolean   @default(false) @map("is_free_spot")
+  currentUserCarId Int?      @unique @map("current_user_car_id")
+  parkedAt         DateTime? @map("parked_at")
+
+  owner            User      @relation("SpotOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  currentCar       UserCar?  @relation("ParkedCar", fields: [currentUserCarId], references: [id], onDelete: SetNull)
+
+  @@unique([ownerId, spotIndex])
+  @@index([ownerId])
+  @@map("parking_spots")
+}
+
+model ActionLog {
+  id           Int        @id @default(autoincrement())
+  actorId      Int        @map("actor_id")
+  targetUserId Int?       @map("target_user_id")
+  type         ActionType
+  coinsDelta   Int        @default(0) @map("coins_delta")
+  message      String     @db.VarChar(255)
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  actor        User       @relation("LogActor", fields: [actorId], references: [id], onDelete: Cascade)
+  targetUser   User?      @relation("LogTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorId])
+  @@index([targetUserId])
+  @@index([createdAt])
+  @@map("action_logs")
+}
+
+model Friendship {
+  id          Int              @id @default(autoincrement())
+  requesterId Int              @map("requester_id")
+  addresseeId Int              @map("addressee_id")
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  requester   User @relation("FriendRequestsSent", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   User @relation("FriendRequestsReceived", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId, status])
+  @@map("friendships")
+}
+
+model DailyQuestClaim {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  questCode String   @map("quest_code") @db.VarChar(40)
+  dateKey   String   @map("date_key") @db.VarChar(10)
+  reward    Int
+  claimedAt DateTime @default(now()) @map("claimed_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, questCode, dateKey])
+  @@index([userId, dateKey])
+  @@map("daily_quest_claims")
+}
